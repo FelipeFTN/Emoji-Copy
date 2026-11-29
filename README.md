@@ -79,6 +79,12 @@ This command will disable the version check for all extensions, allowing you to 
     $ cp -a ./emoji-copy@felipeftn $HOME/.local/share/gnome-shell/extensions
 ```
 
+Building regenerates `emojis.db` from the Unicode data, which needs Python 3 and the packages listed in `requirements.txt`:
+
+```bash
+    $ pip install -r requirements.txt
+```
+
 You may need to restart the GNOME Shell environment (<kbd>Alt</kbd>+<kbd>F2</kbd> -> `restart` -> <kbd>Enter</kbd>).<br> _(X11 only, if you are in Wayland, sign out and sign in from the session manually)._
 
 ## Debug and Test 🏗
