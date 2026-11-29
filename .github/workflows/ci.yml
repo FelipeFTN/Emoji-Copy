@@ -36,9 +36,9 @@ jobs:
           fi
           glib-compile-schemas --strict --dry-run emoji-copy@felipeftn/schemas
 
-      # build/parser.py needs requests and is what generates emojis.db, which
-      # the zip ships; there is no requirements.txt yet.
+      # build/parser.py needs requests to generate emojis.db, which the zip
+      # ships.
       - name: Build
         run: |
-          python3 -m pip install --quiet requests
+          python3 -m pip install --quiet -r requirements.txt
           make build
