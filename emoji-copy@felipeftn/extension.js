@@ -198,19 +198,21 @@ export default class EmojiCopy extends Extension {
   disable() {
     // enable() returns before anything is built, so disable() can be called
     // while _init() is still waiting for startup or loading the database.
-    // Dropping the token makes that _init() bail out.
+    // Dropping the token makes that _init() bail out. There is no early return
+    // here: each step below undoes one thing and checks only its own state, so
+    // a half-built extension still tears down what it did create.
     this._initToken = null;
-    if (!this.super_btn) {
-      return;
-    }
 
     // Don't lose emojis collected in a menu that is still open, and keep
     // its picks in "recently used". Persist only: the menu is going away.
     this.flushPendingClipboard();
     this.searchItem?.commitPendingRecents(false);
 
-    if (this._settings.get_boolean("active-keybind")) {
-      Main.wm.removeKeybinding("emoji-keybind");
+    if (this._settings) {
+      if (this._settings.get_boolean("active-keybind")) {
+        Main.wm.removeKeybinding("emoji-keybind");
+      }
+      this._settings.disconnectObject(this);
     }
 
     if (this._cursorAnchor) {
@@ -219,8 +221,7 @@ export default class EmojiCopy extends Extension {
       this._cursorAnchor = null;
     }
 
-    this._settings.disconnectObject(this);
-    this.super_btn.menu.disconnectObject(this);
+    this.super_btn?.menu.disconnectObject(this);
 
     if (this.timeoutSourceId) {
       GLib.Source.remove(this.timeoutSourceId);
@@ -228,13 +229,17 @@ export default class EmojiCopy extends Extension {
     }
 
     // The restore-clipboard timer lives on the extension, so no button
-    // destroy() reaches it. Put the user's clipboard back now: leaving the
-    // source running calls back into a disposed menu, and dropping the timer
-    // alone keeps the emoji in the clipboard with no callback left to clear it.
+    // destroy() reaches it. Drop it and put the user's clipboard back now:
+    // leaving the source running calls back into a disposed menu, and dropping
+    // the timer alone keeps the emoji in the clipboard with no callback left
+    // to clear it. _clipboardBeforeRestore is set as soon as the emoji is
+    // written, so it also covers a disable that lands before the timer exists.
     if (this._restoreTimeoutId) {
       GLib.Source.remove(this._restoreTimeoutId);
       this._restoreTimeoutId = null;
-      const previous = this._clipboardBeforeRestore ?? {};
+    }
+    if (this._clipboardBeforeRestore) {
+      const previous = this._clipboardBeforeRestore;
       const clipboard = St.Clipboard.get_default();
       clipboard.set_text(St.ClipboardType.CLIPBOARD, previous.clipboard ?? "");
       clipboard.set_text(St.ClipboardType.PRIMARY, previous.primary ?? "");
@@ -242,16 +247,16 @@ export default class EmojiCopy extends Extension {
     }
     this._clipboardBeforeRestore = null;
 
-    this.sqlite.destroy();
-    this.searchItem.destroy();
+    this.sqlite?.destroy();
+    this.searchItem?.destroy();
     // Disconnects the categories' settings handlers; leaving them connected
     // would fire _onFilterChanged on destroyed items after re-enable.
-    this.emojiCategories.forEach((c) => c.destroy());
+    this.emojiCategories?.forEach((c) => c.destroy());
     EmojiButton.destroyTooltip();
-    this._buttonMenuItem.destroy();
+    this._buttonMenuItem?.destroy();
     // Destroys the menu and all its remaining children (the categories'
     // items); below we only drop our references.
-    this.super_btn.destroy();
+    this.super_btn?.destroy();
     this.searchItem = null;
     this._settings = null;
     this.super_btn = null;
@@ -374,6 +379,11 @@ export default class EmojiCopy extends Extension {
     this.clearCategories();
     this.searchItem.searchEntry.set_text("");
 
+    // A second open/close before the previous source fires would leak it and
+    // leave the stale callback focusing a closed menu.
+    if (this.timeoutSourceId) {
+      GLib.Source.remove(this.timeoutSourceId);
+    }
     this.timeoutSourceId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 20, () => {
       if (open) {
         global.stage.set_key_focus(this.searchItem.searchEntry);
@@ -391,7 +401,9 @@ export default class EmojiCopy extends Extension {
   // Copies the text collected with "copy-on-close", once.
   flushPendingClipboard() {
     const text = this.pendingClipboard;
-    if (text === null) {
+    // null means nothing collected; undefined when enable() never got far
+    // enough to initialise the field, and disable() still reaches this.
+    if (typeof text !== "string") {
       return;
     }
     this.setPendingClipboard(null);
