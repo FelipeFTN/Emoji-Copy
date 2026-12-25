@@ -8,16 +8,17 @@ import traceback
 from sqlite import SQLite
 
 # Constants
-UNICODE_URL = "https://unicode.org/Public/emoji/latest/emoji-test.txt" # emoji keyboard/display test data
-CLDR_ANNOTATIONS_URL = "https://raw.githubusercontent.com/unicode-org/cldr-json/49.1.0/cldr-json/cldr-annotations-full/annotations/en/annotations.json"
+UNICODE_URL = "https://raw.githubusercontent.com/unicode-org/unicodetools/243a758f24ad7d9a900235c580d3ac97de8668e8/unicodetools/data/emoji/18.0/emoji-test.txt" # Unicode 18.0
+CLDR_ANNOTATIONS_URL = "https://raw.githubusercontent.com/unicode-org/cldr-json/72ac80309c11b63a0a67f64211ac10274fa49bf7/cldr-json/cldr-annotations-full/annotations/en/annotations.json" # CLDR 49.1.0
 EMOJI_MAP = "./build/emoji_map.json" # existing emojis mapped to keywords
 DB_PATH = "./emoji-copy@felipeftn/data/emojis.db" # path to SQLite DB for storing emojis
 
 # Fetch unicode file from remote
 try:
     print(f"[+] Fetching unicode data from {UNICODE_URL}")
-    data = requests.get(UNICODE_URL).text
-    data = data.split("\n") # then split it into lines
+    response = requests.get(UNICODE_URL, timeout=30)
+    response.raise_for_status()
+    data = response.text.split("\n")
 except:
     print("[X] Could not fetch unicode test file containing emoji and its description")
     print(traceback.format_exc())
@@ -39,8 +40,9 @@ except json.JSONDecodeError:
 # Load CLDR keyword annotations (names, aliases and slang such as "lol" or "hello")
 try:
     print(f"[+] Fetching CLDR emoji annotations from {CLDR_ANNOTATIONS_URL}")
-    annotations_data = requests.get(CLDR_ANNOTATIONS_URL, timeout=30).json()
-    annotations_data = annotations_data["annotations"]["annotations"]
+    response = requests.get(CLDR_ANNOTATIONS_URL, timeout=30)
+    response.raise_for_status()
+    annotations_data = response.json()["annotations"]["annotations"]
 except Exception:
     print("[X] Could not fetch CLDR emoji annotations")
     print(traceback.format_exc())
@@ -109,6 +111,10 @@ for line in data:
     item = (emoji, desc, skin_tone, GROUP, name, keywords)
     #print(item)
     ITEM.append(item)
+
+if not ITEM:
+    print("[X] No emojis parsed from Unicode data")
+    sys.exit(1)
 
 # Insert custom emojis from custom.py
 print("[+] Loading custom emojis from custom.py... 🔧")
