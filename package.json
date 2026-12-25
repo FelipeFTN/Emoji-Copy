@@ -1,13 +1,14 @@
 {
   "name": "emoji-copy",
   "version": "0.2.0",
+  "type": "module",
   "description": "😄 Emoji copy is a versatile extension designed to simplify emoji selection and clipboard management.",
   "main": "./emoji-copy@felipeftn/extension.js",
   "scripts": {
     "deploy": "make deploy",
     "build": "make build",
     "lint": "eslint 'emoji-copy@felipeftn/**/*.js'",
-    "test": "python3 -m unittest discover -s test -v"
+    "test": "python3 -m unittest discover -s test -v && node --test test/test_search.mjs"
   },
   "repository": {
     "type": "git",

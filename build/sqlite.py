@@ -12,23 +12,22 @@ CREATE TABLE IF NOT EXISTS emojis(
     description VARCHAR(255),
     skin_tone VARCHAR(255),
     emoji_group VARCHAR(255),
-    clicked_times NUMBER default 0
+    clicked_times NUMBER default 0,
+    name VARCHAR(255),
+    keywords VARCHAR(255)
 )
 """
 
 # SQL query to insert/replace/update emoji in table
 INSERT_TBL = """
-REPLACE INTO emojis VALUES (?, ?, ?, ?, 0)
+REPLACE INTO emojis
+    (unicode, description, skin_tone, emoji_group, clicked_times, name, keywords)
+VALUES (?, ?, ?, ?, 0, ?, ?)
 """
 
-# Indexes for the queries the extension runs on every category open and every
-# keystroke: select_by_group filters on emoji_group, search_description on
-# description like 'word%'. The description index is NOCASE because LIKE is
-# case insensitive by default, and SQLite only uses an index for LIKE when the
-# index collation matches.
+# Indexes for the queries the extension runs on every category open
 CREATE_INDEXES = """
 CREATE INDEX IF NOT EXISTS idx_emojis_group ON emojis(emoji_group);
-CREATE INDEX IF NOT EXISTS idx_emojis_description ON emojis(description COLLATE NOCASE);
 """
 
 # SQL query to get all entries from table

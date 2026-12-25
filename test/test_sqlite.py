@@ -30,53 +30,41 @@ class SQLiteBuildTest(unittest.TestCase):
 
     def test_insert_many_and_count(self):
         self.db.insert_many([
-            ("🐧", "penguin animal bird", "", "Animals & Nature"),
-            ("😂", "face tears joy", "", "Smileys & Emotion"),
+            ("🐧", "penguin animal bird", "", "Animals & Nature", "penguin", "bird animal"),
+            ("😂", "face tears joy", "", "Smileys & Emotion", "face with tears of joy", "lol laugh"),
         ])
         self.assertEqual(self.db.get_count(), 2)
 
     def test_replacing_the_same_emoji_keeps_one_row(self):
-        self.db.insert_many([("🐧", "penguin", "", "Animals & Nature")])
-        self.db.insert_many([("🐧", "penguin animal", "", "Animals & Nature")])
+        self.db.insert_many([("🐧", "penguin", "", "Animals & Nature", "penguin", "")])
+        self.db.insert_many([("🐧", "penguin animal", "", "Animals & Nature", "penguin", "bird")])
         self.assertEqual(self.db.get_count(), 1)
         self.assertEqual(self.db.get_many(1)[0][1], "penguin animal")
 
     def test_columns_keep_their_order(self):
         self.db.insert_many([
-            ("👩", "woman person", "medium skin tone", "People & Body"),
+            ("👩", "woman person", "medium skin tone", "People & Body", "woman", "person"),
         ])
         row = self.db.get_many(1)[0]
         self.assertEqual(row[0], "👩")
         self.assertEqual(row[2], "medium skin tone")
         self.assertEqual(row[3], "People & Body")
+        self.assertEqual(row[5], "woman")
+        self.assertEqual(row[6], "person")
 
-    def test_the_extension_queries_hit_the_indexes(self):
-        def plan(sql_query, params=()):
-            return " ".join(
-                row[-1]
-                for row in self.db.cur.execute("EXPLAIN QUERY PLAN " + sql_query, params)
-            )
-
-        # Same shape as select_by_group() and search_description() in
-        # emoji-copy@felipeftn/handlers/sql.js
-        self.assertIn(
-            "idx_emojis_group",
-            plan(
+    def test_category_query_hits_the_group_index(self):
+        plan = " ".join(
+            row[-1]
+            for row in self.db.cur.execute(
+                "EXPLAIN QUERY PLAN "
                 "SELECT * FROM emojis WHERE emoji_group=? AND skin_tone = '';",
                 ("Animals & Nature",),
-            ),
+            )
         )
-        self.assertIn(
-            "idx_emojis_description",
-            plan(
-                "SELECT * FROM emojis WHERE description LIKE ? AND skin_tone = ''"
-                " ORDER BY clicked_times DESC;",
-                ("pengu%",),
-            ),
-        )
+        self.assertIn("idx_emojis_group", plan)
 
     def test_dropping_the_table_removes_every_row(self):
-        self.db.insert_many([("🐧", "penguin", "", "Animals & Nature")])
+        self.db.insert_many([("🐧", "penguin", "", "Animals & Nature", "penguin", "")])
         self.db.drop_table()
         self.db.create_table()
         self.assertEqual(self.db.get_count(), 0)
