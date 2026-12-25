@@ -9,6 +9,7 @@ from sqlite import SQLite
 
 # Constants
 UNICODE_URL = "https://unicode.org/Public/emoji/latest/emoji-test.txt" # emoji keyboard/display test data
+CLDR_ANNOTATIONS_URL = "https://raw.githubusercontent.com/unicode-org/cldr-json/49.1.0/cldr-json/cldr-annotations-full/annotations/en/annotations.json"
 EMOJI_MAP = "./build/emoji_map.json" # existing emojis mapped to keywords
 DB_PATH = "./emoji-copy@felipeftn/data/emojis.db" # path to SQLite DB for storing emojis
 
@@ -34,6 +35,28 @@ except json.JSONDecodeError:
     print(f"[X] Invalid JSON data received from file {EMOJI_MAP}")
     print(traceback.format_exc())
     sys.exit(2)
+
+# Load CLDR keyword annotations (names, aliases and slang such as "lol" or "hello")
+try:
+    print(f"[+] Fetching CLDR emoji annotations from {CLDR_ANNOTATIONS_URL}")
+    annotations_data = requests.get(CLDR_ANNOTATIONS_URL, timeout=30).json()
+    annotations_data = annotations_data["annotations"]["annotations"]
+except Exception:
+    print("[X] Could not fetch CLDR emoji annotations")
+    print(traceback.format_exc())
+    sys.exit(2)
+
+def normalize_emoji(emoji):
+    # CLDR keys omit variation selectors, skin tone modifiers and some ZWJ
+    # presentation selectors that emoji-test.txt keeps.
+    return re.sub(r"[\ufe0e\ufe0f\U0001F3FB-\U0001F3FF]", "", emoji)
+
+annotations = {}
+for annotation_emoji, entry in annotations_data.items():
+    keywords = entry.get("default", [])
+    key = normalize_emoji(annotation_emoji)
+    if keywords and key:
+        annotations[key] = keywords
 
 print("[+] Parsing and loading emojis into database... 🍳")
 
@@ -65,6 +88,7 @@ for line in data:
         continue
     emoji = match.group(1)
     desc = match.group(2)
+    name = desc
 
     # Extract only a single, normalized skin tone value (or empty string)
     skin_tone = ""
@@ -81,7 +105,8 @@ for line in data:
     if SUBGROUP not in desc:
         desc = f"{desc} {SUBGROUP}"
 
-    item = (emoji, desc, skin_tone, GROUP)
+    keywords = " ".join(annotations.get(normalize_emoji(emoji), []))
+    item = (emoji, desc, skin_tone, GROUP, name, keywords)
     #print(item)
     ITEM.append(item)
 
@@ -99,7 +124,7 @@ try:
         # Use a default description if not provided
         if custom_emojis[emoji]:
             desc = " ".join(custom_emojis[emoji].get("description", []))
-            item = (emoji, desc, "", custom_emojis[emoji].get("group", "Symbols"))
+            item = (emoji, desc, "", custom_emojis[emoji].get("group", "Symbols"), desc, "")
             ITEM.append(item)
 except ImportError:
     print("[!] No custom emojis found. Skipping custom emojis.")

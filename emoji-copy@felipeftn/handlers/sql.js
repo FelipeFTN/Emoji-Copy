@@ -6,6 +6,7 @@ import GLib from "gi://GLib";
 // Bug report: https://bugzilla.opensuse.org/show_bug.cgi?id=1219970
 
 import { initSqlJs } from "../libs/sql/sql.js";
+import { rankEmojis } from "./search.js";
 
 // extension.js relies on this too, to await the user's custom.json
 Gio._promisify(
@@ -59,20 +60,25 @@ export class SQLite {
   // keeps its group and its click count unless the entry names a group.
   insert_emoji(unicode, description, group = null) {
     return this.query(`
-      INSERT INTO emojis (unicode, description, skin_tone, emoji_group, clicked_times)
-      VALUES (?, ?, '', COALESCE(?, 'Symbols'), 0)
+      INSERT INTO emojis
+        (unicode, description, skin_tone, emoji_group, clicked_times, name, keywords)
+      VALUES (?, ?, '', COALESCE(?, 'Symbols'), 0, ?, '')
       ON CONFLICT(unicode) DO UPDATE SET
         description = excluded.description,
+        name = excluded.name,
         emoji_group = COALESCE(?, emoji_group)
-    `, [unicode, description, group, group]);
+    `, [unicode, description, group, description, group]);
   }
 
-search_description(search_text, skin_tone = 0, gender = 0) {
-  const buildQuery = (pattern) => {
-    const words = search_text.split(" ");
-    const sql_string = words.map(() => `description LIKE ?`).join(" AND ");
-    const params = words.map((word) => pattern.replace('WORD', word));
+  search_description(search_text, skin_tone = 0, gender = 0) {
+    const words = search_text
+      .toLowerCase()
+      .trim()
+      .split(/\s+/)
+      .filter((word) => word);
+    if (words.length === 0) return [];
 
+    const params = words.flatMap((word) => [`%${word}%`, `%${word}%`]);
     let skin_filter;
     if (skin_tone != 0) {
       skin_filter = ` AND skin_tone LIKE ?`;
@@ -82,26 +88,13 @@ search_description(search_text, skin_tone = 0, gender = 0) {
     }
 
     const gender_filter = this.get_gender_filter(gender);
-
-    const sql = "SELECT * FROM emojis WHERE " + sql_string + skin_filter + gender_filter + " ORDER BY clicked_times DESC;";
-    return { sql, params };
-  };
-
-  // Try prefix search first
-  const prefix_query = buildQuery('WORD%');
-  const prefix_results = this.query(prefix_query.sql, prefix_query.params);
-  
-  if (prefix_results.length >= 11) {
-    return prefix_results;
+    const sql_string = words
+      .map(() => `(description LIKE ? OR keywords LIKE ?)`)
+      .join(" AND ");
+    const sql =
+      "SELECT * FROM emojis WHERE " + sql_string + skin_filter + gender_filter + ";";
+    return rankEmojis(this.query(sql, params), search_text);
   }
-
-  // Fallback to contains search and combine results
-  const contains_query = buildQuery('%WORD%');
-  const contains_results = this.query(contains_query.sql, contains_query.params);
-  const seen = new Set(prefix_results.map(item => item.unicode));
-  
-  return [...prefix_results, ...contains_results.filter(item => !seen.has(item.unicode))];
-}
 
   /**
    * Selects emojis by group, filtered by skin tone and gender if provided.
@@ -151,6 +144,8 @@ search_description(search_text, skin_tone = 0, gender = 0) {
       item.skin_tone = data[2];
       item.group = data[3];
       item.clicked_times = data[4];
+      item.name = data[5] || item.description;
+      item.keywords = data[6] || "";
       return item;
     });
     return result;
